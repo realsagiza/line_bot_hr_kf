@@ -11,6 +11,7 @@ from time_utils import now_bangkok, now_bangkok_and_utc
 from http_utils import build_correlation_headers, get_rest_api_ci_base_for_branch
 from services.request_status_service import enrich_request_status_records
 from id_utils import generate_request_id
+from money_auth import current_approver_name, current_user
 
 # ✅ ตั้งค่า Logging ให้ใช้งานได้
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -171,7 +172,7 @@ def approve_request(request_id):
     logger.info(f"📢 กำลังอนุมัติคำขอ: {request_id}")
 
     # ✅ รับชื่อผู้อนุมัติจากฟอร์ม
-    approver_name = request.form.get("approver_name", "").strip() or "approver_ui"
+    approver_name = current_approver_name()
 
     # ✅ ค้นหาคำขอจากฐานข้อมูล
     request_data = requests_collection.find_one({"request_id": request_id})
@@ -616,7 +617,7 @@ def approve_request(request_id):
 @approved_requests_bp.route("/money/reject/<request_id>", methods=["POST"])
 def reject_request(request_id):
     """ ปฏิเสธคำขอและอัปเดตสถานะใน MongoDB """
-    approver_name = request.form.get("approver_name", "").strip() or "approver_ui"
+    approver_name = current_approver_name()
     now_bkk, now_utc = now_bangkok_and_utc()
     date_bkk = now_bkk.date().isoformat()
 
@@ -791,8 +792,8 @@ def submit_manual_withdraw():
         if not data:
             return jsonify({"success": False, "error": "กรุณาส่งข้อมูลในรูปแบบ JSON"}), 400
         
-        user_id = data.get("user_id", "").strip()
-        display_name = data.get("display_name", "").strip() or user_id
+        user_id = current_user()["id"]
+        display_name = current_user()["name"]
         location = data.get("location", "").strip()
         reason_code = data.get("reason", "other").strip()
         reason_text = data.get("reason_text", "").strip()
@@ -936,7 +937,7 @@ def approve_manual_request(request_id):
     """
     logger.info(f"📢 กำลังอนุมัติคำขอแบบ manual: {request_id}")
     
-    approver_name = request.form.get("approver_name", "").strip() or "approver_ui"
+    approver_name = current_approver_name()
     
     request_data = requests_collection.find_one({"request_id": request_id})
     if not request_data:
@@ -1117,8 +1118,8 @@ def api_withdraw_direct():
     except Exception:
         return jsonify({"status": "error", "message": "รูปแบบข้อมูลไม่ถูกต้อง (ต้องเป็น JSON)"}), 400
 
-    user_id = data.get("user_id", "").strip()
-    display_name = data.get("display_name", "").strip() or user_id
+    user_id = current_user()["id"]
+    display_name = current_user()["name"]
     location = data.get("location", "").strip()
     raw_denominations = data.get("denominations", {})
 
@@ -1301,8 +1302,8 @@ def api_withdraw_request():
     except Exception:
         return jsonify({"status": "error", "message": "รูปแบบข้อมูลไม่ถูกต้อง (ต้องเป็น JSON)"}), 400
 
-    user_id = data.get("userId")
-    display_name = data.get("displayName", "").strip() or user_id
+    user_id = current_user()["id"]
+    display_name = current_user()["name"]
     amount_raw = data.get("amount")
     reason_code = data.get("reason")
     reason_other = (data.get("reasonOther") or "").strip()
@@ -1413,8 +1414,8 @@ def api_deposit_request():
     except Exception:
         return jsonify({"status": "error", "message": "รูปแบบข้อมูลไม่ถูกต้อง (ต้องเป็น JSON)"}), 400
 
-    user_id = data.get("userId")
-    display_name = data.get("displayName", "").strip() or user_id
+    user_id = current_user()["id"]
+    display_name = current_user()["name"]
     reason_code = data.get("reason")
     reason_other = (data.get("reasonOther") or "").strip()
     location_text = (data.get("location") or "").strip()
@@ -1561,8 +1562,8 @@ def api_replenishment_end():
     deposit_id = data.get("deposit_id")
     session_id = data.get("session_id")
     seq_no = data.get("seq_no", "1")
-    user_id = data.get("user_id")
-    display_name = data.get("display_name", "").strip() or user_id
+    user_id = current_user()["id"]
+    display_name = current_user()["name"]
     reason_code = data.get("reason_code")
     reason_other = data.get("reason_other", "")
     location_text = data.get("location")
@@ -1844,6 +1845,19 @@ def api_socket_latest_proxy():
                 "ts": 0
             }), 400
         
+        # ยิงได้เฉพาะเครื่องของสาขาที่รู้จัก ห้ามให้ผู้เรียกกำหนดปลายทางเอง
+        if branch_base_url not in (
+            get_rest_api_ci_base_for_branch("NONIKO"),
+            get_rest_api_ci_base_for_branch("Klangfrozen"),
+        ):
+            return jsonify({
+                "status": "error",
+                "message": "unknown branch_base_url",
+                "amount_baht": 0,
+                "success": False,
+                "ts": 0
+            }), 400
+
         # สร้าง headers ตามที่ API ต้องการ
         headers = {
             "Content-Type": "application/json"

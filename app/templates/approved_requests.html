@@ -201,117 +201,9 @@
       }
       .hidden { display: none; }
   </style>
-  
-  <!-- โหลด LIFF SDK -->
-  <script src="https://static.line-scdn.net/liff/edge/2.1/sdk.js"></script>
-  <script>
-    // รายการ userId ที่ได้รับอนุญาต
-    const allowedUserIds = [
-      "Ua66fafa180c3b007b9d5d73c2c427f16", //ตาม
-      "Ub64ece09131e33bde3ba2e6b811a7bf5", //จอย
-      "U4e96c538f2d4ecf68e8c0e38bcf76ee9", //คลัง
-      "U5d95b1764d928ecc5d9c064427420ebe",//เกอร์
-      "U12a6072a8079fc5f6fb6fee6e78b2910" //เครื่องที่อยู่เมก้า
-      // เพิ่มหรือแก้ไขตามที่ต้องการ
-    ];
-
-    window.onload = function() {
-      const loadingEl = document.getElementById('auth-loading');
-      const contentEl = document.getElementById('content');
-      const noAccessEl = document.getElementById('no-access');
-
-      const showLoading = () => {
-        loadingEl.classList.remove('hidden');
-        contentEl.classList.add('hidden');
-        noAccessEl.classList.add('hidden');
-      };
-
-      const showError = (html) => {
-        loadingEl.classList.add('hidden');
-        contentEl.classList.add('hidden');
-        noAccessEl.innerHTML = html;
-        noAccessEl.classList.remove('hidden');
-      };
-
-      const showContent = () => {
-        loadingEl.classList.add('hidden');
-        contentEl.classList.remove('hidden');
-        noAccessEl.classList.add('hidden');
-      };
-
-      showLoading();
-
-      // กันกรณี SDK โหลดไม่ขึ้น / init ค้าง
-      const timeoutMs = 7000;
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('LIFF init timeout')), timeoutMs)
-      );
-
-      const initPromise = (async () => {
-        if (!window.liff) throw new Error('LIFF SDK not loaded');
-        await liff.init({ liffId: "2005595780-lYJx1JyJ" });
-        const profile = await liff.getProfile();
-        return profile;
-      })();
-
-      Promise.race([initPromise, timeoutPromise])
-        .then(profile => {
-          const userId = profile && profile.userId ? profile.userId : '';
-          const displayName = (profile && profile.displayName) ? profile.displayName : userId;
-          // เก็บชื่อผู้อนุมัติเพื่อส่งไปกับฟอร์ม
-          window.__approverName = displayName;
-          // ตรวจสอบว่า userId นี้อยู่ในรายการอนุญาตหรือไม่
-          if (!allowedUserIds.includes(userId)) {
-            showError(`
-              <div class="no-access-wrapper">
-                <h2>คุณไม่มีสิทธิ์เข้าถึงหน้าจอนี้</h2>
-                <p style="font-size:13px;color:#4b5563;">
-                  User ID ของคุณ: ${userId || '-'}<br>
-                  หากคิดว่ามีความผิดพลาด กรุณาติดต่อผู้ดูแลระบบ
-                </p>
-                <div class="auth-actions">
-                  <button type="button" onclick="location.reload()">รีเฟรช</button>
-                </div>
-              </div>
-            `);
-          } else {
-            showContent();
-            // Inject approver_name hidden input into all forms
-            document.querySelectorAll('form[action*="/money/approve/"], form[action*="/money/reject/"]').forEach(form => {
-              const input = document.createElement('input');
-              input.type = 'hidden';
-              input.name = 'approver_name';
-              input.value = window.__approverName || 'approver_ui';
-              form.appendChild(input);
-            });
-          }
-        })
-        .catch(err => {
-          console.error("LIFF initialization failed", err);
-          showError(`
-            <div class="no-access-wrapper">
-              <h2>ไม่สามารถตรวจสอบสิทธิ์ผู้ใช้งานได้</h2>
-              <p style="font-size:13px;color:#4b5563;">
-                กรุณาเปิดหน้านี้ผ่าน LINE (LIFF) หรือเช็คอินเทอร์เน็ต แล้วลองใหม่อีกครั้ง<br>
-                รายละเอียด: ${(err && err.message) ? err.message : 'unknown error'}
-              </p>
-              <div class="auth-actions">
-                <button type="button" onclick="location.reload()">รีเฟรช</button>
-              </div>
-            </div>
-          `);
-        });
-    };
-  </script>
 </head>
 <body>
-  <div id="auth-loading" class="auth-loading">
-    <div class="title">🔒 กำลังตรวจสอบสิทธิ์ผู้ใช้งาน</div>
-    <div class="subtitle">โปรดรอสักครู่…</div>
-    <div class="spinner" aria-label="loading"></div>
-  </div>
-
-  <div id="content" class="hidden">
+  <div id="content">
     <div class="app">
       <div class="card">
         <div class="header">
@@ -395,14 +287,5 @@
     </div>
   </div>
 
-  <div id="no-access" class="hidden">
-    <div class="no-access-wrapper">
-      <h2>คุณไม่มีสิทธิ์เข้าถึงหน้าจอนี้</h2>
-      <p style="font-size:13px;color:#4b5563;">
-        บัญชี LINE นี้ไม่ได้อยู่ในรายชื่อผู้มีสิทธิ์อนุมัติคำขอเบิกเงิน<br>
-        หากคิดว่ามีความผิดพลาด กรุณาติดต่อผู้ดูแลระบบ
-      </p>
-    </div>
-  </div>
 </body>
 </html>

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ตรวจสอบสิทธิ์</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f3f4f6; color: #111827; margin: 0; }
+    main { max-width: 420px; margin: 20vh auto 0; padding: 24px; text-align: center; }
+    button { margin-top: 16px; padding: 12px 24px; border: 0; border-radius: 12px; background: #2563eb; color: #fff; font-size: 16px; }
+    .hidden { display: none; }
+  </style>
+  <script src="https://static.line-scdn.net/liff/edge/2.1/sdk.js"></script>
+</head>
+<body>
+  <main id="auth-loading">
+    <h2 id="title">🔒 กำลังตรวจสอบสิทธิ์ผู้ใช้งาน</h2>
+    <p id="detail">โปรดรอสักครู่…</p>
+    <button id="retry" class="hidden" onclick="location.reload()">ลองใหม่</button>
+  </main>
+  <script>
+    function showError(message) {
+      document.getElementById('title').textContent = 'ไม่สามารถตรวจสอบสิทธิ์ผู้ใช้งานได้';
+      document.getElementById('detail').textContent = message;
+      document.getElementById('retry').classList.remove('hidden');
+    }
+    async function signIn() {
+      if (!window.liff) throw new Error('โหลด LINE ไม่สำเร็จ กรุณาเช็กอินเทอร์เน็ต');
+      await liff.init({ liffId: "2005595780-lYJx1JyJ" });
+      const token = liff.getAccessToken();
+      if (!token) throw new Error('กรุณาเปิดหน้านี้ผ่านแอป LINE');
+      const res = await fetch('/money/api/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ access_token: token })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message);
+      // Reload only once, so a blocked cookie cannot cause an endless loop.
+      const last = Number(sessionStorage.getItem('moneySignIn') || 0);
+      if (Date.now() - last < 15000) throw new Error('บันทึกการเข้าใช้งานไม่ได้ กรุณาเปิดผ่านแอป LINE');
+      sessionStorage.setItem('moneySignIn', String(Date.now()));
+      location.reload();
+    }
+    Promise.race([
+      signIn(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('ใช้เวลานานเกินไป กรุณาลองใหม่')), 20000))
+    ]).catch(err => {
+      console.error('LIFF initialization failed', err);
+      showError((err && err.message) || 'เกิดข้อผิดพลาด');
+    });
+  </script>
+</body>
+</html>

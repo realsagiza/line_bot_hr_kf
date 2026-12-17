@@ -20,9 +20,11 @@ def webhook():
 
     return "OK", 200
 
+import money_auth  # noqa: E402
 from approved_requests import approved_requests_bp  # noqa: E402
 
 app.register_blueprint(approved_requests_bp)
+money_auth.init_app(app)
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5010, debug=True)
+    app.run(host="0.0.0.0", port=5010, debug=False)

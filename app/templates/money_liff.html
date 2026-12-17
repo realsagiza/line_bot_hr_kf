@@ -451,14 +451,6 @@
     }
 
     // TODO: ย้ายไป config ฝั่ง server ในอนาคต
-    const ALLOWED_APPROVER_IDS = [
-      "Ua66fafa180c3b007b9d5d73c2c427f16", // ตาม
-      "Ub64ece09131e33bde3ba2e6b811a7bf5", // จอย
-      "U4e96c538f2d4ecf68e8c0e38bcf76ee9", // คลัง
-      "U5d95b1764d928ecc5d9c064427420ebe", // เกอร์
-      "U12a6072a8079fc5f6fb6fee6e78b2910" // เครื่องที่อยู่เมก้า
-    ];
-
     let currentUserId = null;
     let currentDisplayName = '';
 
@@ -505,13 +497,28 @@
         // ใช้ LIFF ID เดียวกับหน้าอนุมัติเดิม (ถ้าคุณแยก LIFF ID ใหม่ ให้แก้ตรงนี้)
         await liff.init({ liffId: "2005595780-lYJx1JyJ" });
         const profile = await liff.getProfile();
+
+        // ให้เซิร์ฟเวอร์ตรวจตัวตนกับ LINE และเช็กรายชื่อพนักงาน ก่อนเปิดให้ทำรายการ
+        const sessionRes = await fetch('/money/api/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ access_token: liff.getAccessToken() })
+        });
+        const sessionData = await sessionRes.json();
+        if (!sessionRes.ok) {
+          userPill.textContent = 'ใช้งานไม่ได้';
+          btnApprover.disabled = true;
+          alert(sessionData.message);
+          return;
+        }
+
         currentUserId = profile.userId;
         currentDisplayName = profile.displayName || profile.userId;
 
         userPill.textContent = profile.displayName || profile.userId;
         userPill.title = profile.userId;
 
-        const isApprover = ALLOWED_APPROVER_IDS.includes(profile.userId);
+        const isApprover = sessionData.is_approver === true;
         btnApprover.disabled = !isApprover;
         btnApprover.querySelector('.pill').textContent = isApprover ? "ผู้อนุมัติ" : "ใช้ได้เฉพาะสิทธิผู้อนุมัติ";
 

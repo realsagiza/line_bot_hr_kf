@@ -3,3 +3,4 @@
 app/.DS_Store
 .venv/
 __pycache__/
+instance/
