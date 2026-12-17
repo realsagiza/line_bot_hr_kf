@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>จัดการสิทธิ์</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f3f4f6;
+      color: #111827;
+      font-size: 15px;
+      line-height: 1.5;
+    }
+    .app { max-width: 520px; margin: 0 auto; padding: 16px 16px 48px; }
+    .hidden { display: none !important; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    h1 { font-size: 20px; margin: 0; }
+    header a { color: #1d4ed8; font-size: 14px; padding: 10px 0; }
+    h2 { font-size: 15px; margin: 24px 0 8px; display: flex; gap: 8px; align-items: baseline; }
+    h2 .count { color: #6b7280; font-weight: 400; }
+    .hint { color: #4b5563; font-size: 13px; margin: -4px 0 8px; }
+    .list { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; overflow: hidden; }
+    .row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+    .row + .row { border-top: 1px solid #f0f1f3; }
+    .who { flex: 1; min-width: 0; }
+    .name { font-weight: 600; overflow-wrap: anywhere; }
+    .sub { font-size: 13px; color: #6b7280; overflow-wrap: anywhere; }
+    .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin-top: 3px; }
+    .badge.left { background: #fee2e2; color: #b91c1c; }
+    .badge.not_found, .badge.unknown { background: #f3f4f6; color: #4b5563; }
+    .badge.again { background: #fef3c7; color: #92400e; }
+    .empty { padding: 14px; color: #6b7280; }
+    .notice { border-radius: 14px; padding: 12px 14px; margin-top: 12px; font-size: 14px; }
+    .notice.danger { background: #fee2e2; color: #991b1b; }
+    .notice.quiet { background: #e5e7eb; color: #374151; }
+    button { font: inherit; font-weight: 600; min-height: 44px; border-radius: 12px; border: 1px solid #d1d5db; background: #fff; color: #111827; padding: 8px 14px; cursor: pointer; }
+    button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+    button.danger { background: #dc2626; border-color: #dc2626; color: #fff; }
+    button.danger-text { color: #b91c1c; }
+    button:disabled { opacity: 0.5; }
+    button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+    .row button { flex: none; font-size: 14px; }
+    summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
+    #sheet { position: fixed; inset: 0; background: rgba(17, 24, 39, 0.5); display: flex; align-items: flex-end; justify-content: center; z-index: 10; }
+    #sheet > div { background: #fff; width: 100%; max-width: 520px; max-height: 90vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
+    #sheet h3 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+    #sheet p { margin: 0 0 6px; color: #374151; overflow-wrap: anywhere; }
+    #sheet p.error { color: #b91c1c; }
+    #toast { position: fixed; left: 16px; right: 16px; bottom: 20px; max-width: 488px; margin: 0 auto; background: #111827; color: #fff; border-radius: 12px; padding: 12px 14px; z-index: 5; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>จัดการสิทธิ์</h1>
+      <a href="/money/liff">กลับหน้าหลัก</a>
+    </header>
+
+    <div id="error" class="notice danger hidden" role="alert"></div>
+    <div id="loading" class="notice quiet">กำลังโหลดรายชื่อ…</div>
+
+    <main id="content" class="hidden">
+      <div id="hr-left" class="notice danger hidden"></div>
+      <div id="hr-off" class="notice quiet hidden">ตรวจกับทะเบียนพนักงานไม่ได้ในตอนนี้ รายชื่อและการจัดการสิทธิ์ใช้งานได้ตามปกติ</div>
+
+      <section id="waiting-section">
+        <h2>รออนุมัติ <span class="count" id="waiting-count"></span></h2>
+        <p class="hint">คนที่เปิดหน้าเบิกเงินใน LINE แต่ยังไม่มีสิทธิ์ ชื่อ LINE ตั้งเองได้ กรุณาเช็กกับเจ้าตัวก่อนรับ</p>
+        <div class="list" id="waiting"></div>
+      </section>
+
+      <h2>เจ้าของระบบ <span class="count" id="owner-count"></span></h2>
+      <p class="hint">อนุมัติเงินได้ และเปิดหน้านี้ได้</p>
+      <div class="list" id="owner"></div>
+
+      <h2>ผู้อนุมัติ <span class="count" id="approver-count"></span></h2>
+      <p class="hint">ขอเบิกได้ และอนุมัติให้เครื่องจ่ายเงินได้</p>
+      <div class="list" id="approver"></div>
+
+      <h2>ผู้ขอเบิก <span class="count" id="staff-count"></span></h2>
+      <p class="hint">ขอเบิก ฝากเงิน และเบิกเงินทอนได้ แต่อนุมัติไม่ได้</p>
+      <div class="list" id="staff"></div>
+
+      <details id="declined-section">
+        <summary>คนที่ไม่รับไว้ <span id="declined-count"></span></summary>
+        <div class="list" id="declined"></div>
+      </details>
+
+      <h2>ประวัติการเปลี่ยนสิทธิ์</h2>
+      <div class="list" id="history"></div>
+      <button id="more" class="hidden" style="width:100%;margin-top:8px;">ดูประวัติเพิ่ม</button>
+    </main>
+  </div>
+
+  <div id="sheet" class="hidden" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div>
+      <h3 id="sheet-title" tabindex="-1"></h3>
+      <p id="sheet-text"></p>
+      <p id="sheet-error" class="error hidden" role="alert"></p>
+      <div id="sheet-buttons" style="display:contents"></div>
+      <button id="sheet-close">ยกเลิก</button>
+    </div>
+  </div>
+  <div id="toast" class="hidden" role="status"></div>
+
+  <script>
+    // Names come from LINE and can contain anything: only ever put them on the page with textContent.
+    const $ = id => document.getElementById(id);
+    const ROLE = { owner: 'เจ้าของระบบ', approver: 'ผู้อนุมัติ', staff: 'ผู้ขอเบิก' };
+    const HR_BADGE = { left: 'ออกจากงานแล้ว', not_found: 'ไม่พบในทะเบียน', unknown: 'ทะเบียนไม่ระบุสถานะ' };
+    const HISTORY_FIRST = 5;
+    let data = null, hr = null, showAllHistory = false, lastFocus = null, toastTimer = null;
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function when(value) {
+      const date = new Date(typeof value === 'number' ? value * 1000 : value);
+      return isNaN(date) ? '' : date.toLocaleString('th-TH',
+        { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    async function api(path, body) {
+      let res, json;
+      try {
+        res = await fetch('/money/api/access' + path, body && {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+        });
+        json = await res.json();
+      } catch (e) {
+        throw new Error('เชื่อมต่อไม่สำเร็จ กรุณาเช็กอินเทอร์เน็ตแล้วลองใหม่');
+      }
+      if (res.status === 401) location.reload();  // session expired: sign in again
+      if (!res.ok) throw new Error(json.message || 'เกิดข้อผิดพลาด กรุณาลองใหม่');
+      return json;
+    }
+
+    function personRow(person, sub, action) {
+      const row = el('div', 'row'), who = el('div', 'who');
+      who.append(el('div', 'name', person.name + (person.id === data.me ? ' (คุณ)' : '')));
+      const found = hr && hr.people[person.id];
+      if (found && found.name) who.append(el('div', 'sub', 'ชื่อในระบบพนักงาน: ' + found.name));
+      if (sub) who.append(el('div', 'sub', sub));
+      if (found && HR_BADGE[found.status]) who.append(el('span', 'badge ' + found.status, HR_BADGE[found.status]));
+      if (person.removed_at) {
+        who.append(el('span', 'badge again', 'เคยถูกลบสิทธิ์ ' + when(person.removed_at)));
+      }
+      row.append(who);
+      if (action) {
+        const button = el('button', action.primary ? 'primary' : '', action.label);
+        button.setAttribute('aria-label', action.label + ' ' + person.name);
+        button.onclick = action.run;
+        row.append(button);
+      }
+      return row;
+    }
+
+    function fill(id, rows, emptyText) {
+      $(id).replaceChildren(...(rows.length ? rows : [el('div', 'empty', emptyText)]));
+    }
+
+    function historyText(h) {
+      const name = h.name, to = ROLE[h.to], from = ROLE[h.from];
+      if (h.action === 'add') return `เพิ่ม ${name} เป็น${to}`;
+      if (h.action === 'remove') return `ลบสิทธิ์ ${name} (เดิมเป็น${from})`;
+      if (h.action === 'decline') return `ไม่รับคำขอของ ${name}`;
+      if (h.from === h.to) return `แก้ชื่อเป็น ${name}`;
+      return `เปลี่ยน ${name} จาก${from} เป็น${to}`;
+    }
+
+    function render() {
+      for (const role of Object.keys(ROLE)) {
+        const people = data.people.filter(p => p.role === role);
+        $(role + '-count').textContent = people.length + ' คน';
+        fill(role, people.map(p => personRow(p, '', p.id === data.me ? null : { label: 'จัดการ', run: () => manage(p) })),
+          role === 'owner' ? 'ยังไม่มีเจ้าของระบบ' : 'ยังไม่มีใครในกลุ่มนี้');
+      }
+      $('waiting-count').textContent = data.waiting.length ? data.waiting.length + ' คน' : '';
+      fill('waiting', data.waiting.map(p =>
+        personRow(p, 'เปิดหน้าล่าสุด ' + when(p.at), { label: 'พิจารณา', primary: true, run: () => review(p) })), 'ไม่มีคนรออนุมัติ');
+      $('declined-section').classList.toggle('hidden', !data.declined.length);
+      $('declined-count').textContent = data.declined.length + ' คน';
+      fill('declined', data.declined.map(p =>
+        personRow(p, 'ไม่รับเมื่อ ' + when(p.at), { label: 'พิจารณาใหม่', run: () => review(p) })), '');
+
+      const history = showAllHistory ? data.history : data.history.slice(0, HISTORY_FIRST);
+      fill('history', history.map(h => {
+        const row = el('div', 'row'), who = el('div', 'who');
+        who.append(el('div', '', historyText(h)), el('div', 'sub', `โดย ${h.by_name} · ${when(h.at)}`));
+        row.append(who);
+        return row;
+      }), 'ยังไม่มีการเปลี่ยนแปลง');
+      $('more').classList.toggle('hidden', showAllHistory || data.history.length <= HISTORY_FIRST);
+
+      const left = hr ? data.people.filter(p => (hr.people[p.id] || {}).status === 'left') : [];
+      $('hr-left').classList.toggle('hidden', !left.length);
+      $('hr-left').textContent = `มี ${left.length} คนที่ออกจากงานแล้วแต่ยังมีสิทธิ์: ${left.map(p => p.name).join(', ')}`;
+      $('hr-off').classList.toggle('hidden', !hr || hr.available);
+    }
+
+    function openSheet(title, text, buttons) {
+      if ($('sheet').classList.contains('hidden')) lastFocus = document.activeElement;
+      $('sheet-title').textContent = title;
+      $('sheet-text').textContent = text;
+      $('sheet-error').classList.add('hidden');
+      $('sheet-close').textContent = 'ยกเลิก';
+      $('sheet-buttons').replaceChildren(...buttons.map(b => {
+        const button = el('button', b.style || '', b.label);
+        button.onclick = b.run;
+        return button;
+      }));
+      $('sheet').classList.remove('hidden');
+      $('sheet-title').focus();
+    }
+
+    function closeSheet() {
+      $('sheet').classList.add('hidden');
+      if (lastFocus && lastFocus.isConnected) lastFocus.focus();
+    }
+
+    function send(path, body, done) {
+      return async () => {
+        const buttons = $('sheet').querySelectorAll('button');
+        buttons.forEach(b => { b.disabled = true; });
+        try {
+          await api(path, body);
+          closeSheet();
+          toast(done);
+          await load();
+        } catch (e) {
+          if ($('sheet').classList.contains('hidden')) return showError(e);
+          // What the sheet offered may no longer fit this person: they start again from the fresh list.
+          $('sheet-text').textContent = '';
+          $('sheet-buttons').replaceChildren();
+          $('sheet-close').textContent = 'กลับไปที่รายชื่อ';
+          $('sheet-error').textContent = e.message;
+          $('sheet-error').classList.remove('hidden');
+          load().catch(showError);  // the list on screen may be out of date
+        } finally {
+          buttons.forEach(b => { b.disabled = false; });
+        }
+      };
+    }
+
+    function confirmApprover(name, run) {
+      openSheet(`ให้ ${name} เป็นผู้อนุมัติ?`, 'คนนี้จะอนุมัติให้เครื่องจ่ายเงินสดได้ทันที',
+        [{ label: 'ยืนยัน ให้เป็นผู้อนุมัติ', style: 'primary', run }]);
+    }
+
+    function manage(p) {
+      const change = role => send('/role', { user_id: p.id, from: p.role, role }, `เปลี่ยน ${p.name} เป็น${ROLE[role]}แล้ว`);
+      const buttons = [];
+      if (p.role === 'staff') {
+        buttons.push({ label: 'เปลี่ยนเป็นผู้อนุมัติ', run: () => confirmApprover(p.name, change('approver')) });
+      } else if (p.role === 'approver') {
+        buttons.push({ label: 'เปลี่ยนเป็นผู้ขอเบิก', run: change('staff') });
+      } else {
+        buttons.push({ label: 'ลดเป็นผู้อนุมัติ', run: () => openSheet(`ลดสิทธิ์ ${p.name}?`,
+          'คนนี้จะเปิดหน้าจัดการสิทธิ์ไม่ได้อีก การตั้งเป็นเจ้าของใหม่ทำจากหน้านี้ไม่ได้',
+          [{ label: 'ยืนยัน ลดเป็นผู้อนุมัติ', style: 'danger', run: change('approver') }]) });
+      }
+      buttons.push({ label: 'ลบสิทธิ์', style: 'danger-text', run: () => openSheet(`ลบสิทธิ์ ${p.name}?`,
+        'คนนี้จะใช้หน้าเบิกเงินไม่ได้ทันที หากเปิดหน้าอีกครั้งจะขึ้นในรายการรออนุมัติ',
+        [{ label: 'ยืนยัน ลบสิทธิ์', style: 'danger', run: send('/remove', { user_id: p.id, from: p.role }, `ลบสิทธิ์ ${p.name} แล้ว`) }]) });
+      openSheet(p.name, 'สิทธิ์ตอนนี้: ' + ROLE[p.role], buttons);
+    }
+
+    function review(p) {
+      const accept = role => send('/accept', { user_id: p.id, role }, `เพิ่ม ${p.name} เป็น${ROLE[role]}แล้ว`);
+      const found = hr && hr.people[p.id];
+      const hrText = !found ? 'ยังตรวจกับทะเบียนพนักงานไม่ได้'
+        : found.status === 'active' ? `ตรงกับพนักงานในทะเบียน: ${found.name}`
+        : `ทะเบียนพนักงาน: ${HR_BADGE[found.status]}` + (found.name ? ` (${found.name})` : '');
+      const buttons = [
+        { label: 'รับเป็นผู้ขอเบิก', style: 'primary', run: accept('staff') },
+        { label: 'รับเป็นผู้อนุมัติ', run: () => confirmApprover(p.name, accept('approver')) },
+      ];
+      if (p.status === 'waiting') {
+        buttons.push({ label: 'ไม่รับ', style: 'danger-text', run: send('/decline', { user_id: p.id }, `ไม่รับคำขอของ ${p.name}`) });
+      }
+      openSheet(p.name, hrText, buttons);
+    }
+
+    function toast(text) {
+      $('toast').textContent = text;
+      $('toast').classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => $('toast').classList.add('hidden'), 4000);
+    }
+
+    function showError(e) {
+      $('loading').classList.add('hidden');
+      $('error').textContent = e.message;
+      $('error').classList.remove('hidden');
+    }
+
+    async function load() {
+      data = await api('');
+      $('loading').classList.add('hidden');
+      $('error').classList.add('hidden');
+      $('content').classList.remove('hidden');
+      render();
+      api('/hr').catch(() => ({ available: false, people: {} })).then(result => { hr = result; render(); });
+    }
+
+    $('more').onclick = () => { showAllHistory = true; render(); };
+    $('sheet-close').onclick = closeSheet;
+    $('sheet').onclick = e => { if (e.target === $('sheet') && !$('sheet-close').disabled) closeSheet(); };
+    document.onkeydown = e => { if (e.key === 'Escape' && !$('sheet-close').disabled) closeSheet(); };
+    load().catch(showError);
+  </script>
+</body>
+</html>

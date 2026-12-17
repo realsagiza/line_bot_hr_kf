@@ -22,8 +22,10 @@ def webhook():
 
 import money_auth  # noqa: E402
 from approved_requests import approved_requests_bp  # noqa: E402
+from money_access import money_access_bp  # noqa: E402
 
 app.register_blueprint(approved_requests_bp)
+app.register_blueprint(money_access_bp)
 money_auth.init_app(app)
 
 if __name__ == "__main__":

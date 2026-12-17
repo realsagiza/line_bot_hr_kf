@@ -11,6 +11,7 @@ os.environ["MONEY_INSTANCE_DIR"] = TMP
 os.environ.setdefault("LINE_CHANNEL_SECRET", "test")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "app"))
 
+import access_store  # noqa: E402
 import approved_requests as ar  # noqa: E402
 import money_auth  # noqa: E402
 from main import app  # noqa: E402
@@ -34,6 +35,10 @@ def line(user_id, client_id=money_auth.LIFF_CHANNEL_ID, expires=100, status=200)
 
 class MoneyAuthTest(unittest.TestCase):
     def setUp(self):
+        # Another test file may have loaded the app first: never touch the real instance folder.
+        p = patch.object(access_store, "INSTANCE_DIR", TMP)
+        p.start()
+        self.addCleanup(p.stop)
         set_access({STAFF: "staff"}, {BOSS: "boss"})
         self.c = app.test_client()
         for target in ("requests_collection", "deposit_requests_collection", "transactions_collection"):

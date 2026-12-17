@@ -227,6 +227,10 @@
         <span>รายการรออนุมัติ</span>
         <span class="pill pill-approver">กำลังเช็คสิทธิ์...</span>
       </button>
+      <button class="btn-secondary hidden" id="btn-access" onclick="openAccess()" style="width:100%;margin-top:8px;">
+        <span>จัดการสิทธิ์</span>
+        <span class="pill pill-approver">เจ้าของระบบ</span>
+      </button>
 
       <div class="small">
         ระบบจะบันทึกวันที่/เวลา ตามเวลาไทย (Bangkok +7) เพื่อใช้ทำรายงานให้ตรงกับการทำงานจริง
@@ -489,6 +493,10 @@
       window.location.href = "/money/approved-requests";
     }
 
+    function openAccess() {
+      window.location.href = "/money/access";
+    }
+
     async function initLiff() {
       const userPill = document.getElementById('user-pill');
       const btnApprover = document.getElementById('btn-approver');
@@ -506,7 +514,7 @@
         });
         const sessionData = await sessionRes.json();
         if (!sessionRes.ok) {
-          userPill.textContent = 'ใช้งานไม่ได้';
+          userPill.textContent = sessionData.access_request === 'waiting' ? 'รออนุมัติ' : 'ใช้งานไม่ได้';
           btnApprover.disabled = true;
           alert(sessionData.message);
           return;
@@ -521,6 +529,15 @@
         const isApprover = sessionData.is_approver === true;
         btnApprover.disabled = !isApprover;
         btnApprover.querySelector('.pill').textContent = isApprover ? "ผู้อนุมัติ" : "ใช้ได้เฉพาะสิทธิผู้อนุมัติ";
+
+        // ปุ่มนี้เป็นแค่ทางลัด สิทธิ์จริงตรวจที่เซิร์ฟเวอร์ทุกครั้ง
+        if (sessionData.is_owner === true) {
+          const btnAccess = document.getElementById('btn-access');
+          btnAccess.classList.remove('hidden');
+          if (sessionData.waiting_count > 0) {
+            btnAccess.querySelector('.pill').textContent = `รออนุมัติ ${sessionData.waiting_count} คน`;
+          }
+        }
 
       } catch (err) {
         console.error("LIFF init error", err);

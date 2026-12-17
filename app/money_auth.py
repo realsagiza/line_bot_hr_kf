@@ -7,13 +7,13 @@ Never trust a user id or name that arrives in a request body.
 
 Every route is denied unless it is listed in PUBLIC_ENDPOINTS.
 
-Data lives in `instance/` (not in Git, 0600):
-  access.json  {"staff": {"U...": "name"}, "approvers": {"U...": "name"}}  (approvers are staff too)
-  session_key  random key that signs the session cookie, created on first start
-The staff list is read on every request, so removing someone takes effect at once.
-Use manage_money_access.py to change it.
+Roles: staff may request, approvers may also approve, owners may also decide who has access.
+Everything in the money_access blueprint is for owners only.
+
+The list lives in `instance/access.json` (see access_store.py) and is read on every request, so
+removing someone takes effect at once. Change it on the /money/access page or with
+manage_money_access.py. `instance/session_key` signs the session cookie, created on first start.
 """
-import json
 import logging
 import os
 import secrets
@@ -23,13 +23,12 @@ from urllib.parse import urlsplit
 import requests as http
 from flask import Blueprint, g, jsonify, redirect, render_template, request, session
 
+import access_store
+from access_store import INSTANCE_DIR
+
 logger = logging.getLogger(__name__)
 
 LIFF_CHANNEL_ID = "2005595780"  # LINE Login channel that owns LIFF app 2005595780-lYJx1JyJ
-INSTANCE_DIR = os.environ.get(
-    "MONEY_INSTANCE_DIR",
-    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "instance"),
-)
 
 PUBLIC_ENDPOINTS = {"static", "webhook", "money_auth.create_session", "approved_requests.money_liff_home"}
 APPROVER_ENDPOINTS = {
@@ -42,7 +41,9 @@ PAGE_ENDPOINTS = {
     "approved_requests.get_approved_requests",
     "approved_requests.request_status",
     "approved_requests.deposit_monitor",
+    "money_access.access_page",
 }
+OWNER_BLUEPRINT = "money_access"
 
 money_auth_bp = Blueprint("money_auth", __name__)
 
@@ -52,15 +53,15 @@ class LineUnavailable(Exception):
 
 
 def load_access():
-    """Return (staff, approvers). Any problem with the file means nobody has access."""
+    """Return (staff, approvers, owners). Any problem with the file means nobody has access."""
     try:
-        with open(os.path.join(INSTANCE_DIR, "access.json"), encoding="utf-8") as f:
-            data = json.load(f)
-        approvers = dict(data.get("approvers") or {})
-        return {**dict(data.get("staff") or {}), **approvers}, approvers
-    except (OSError, ValueError, TypeError, AttributeError) as e:
+        access = access_store.read_access()
+    except access_store.AccessError as e:
         logger.error("money access list unreadable, denying everyone: %s", e)
-        return {}, {}
+        return {}, {}, {}
+    owners = access["owners"]
+    approvers = {**access["approvers"], **owners}
+    return {**access["staff"], **approvers}, approvers, owners
 
 
 def load_session_key():
@@ -111,9 +112,9 @@ def current_approver_name():
     return user["name"] if user else "approver_ui"
 
 
-def _deny(message, code):
+def _deny(message, code, **extra):
     # Both response shapes are used by the existing pages.
-    return jsonify({"status": "error", "success": False, "message": message, "error": message}), code
+    return jsonify({"status": "error", "success": False, "message": message, "error": message, **extra}), code
 
 
 def _same_origin():
@@ -136,13 +137,35 @@ def create_session():
         return _deny("ตรวจสอบตัวตนกับ LINE ไม่ได้ชั่วคราว กรุณาลองใหม่", 503)
     if not user:
         return _deny("ยืนยันตัวตนกับ LINE ไม่สำเร็จ กรุณาปิดแล้วเปิดหน้านี้ใหม่", 401)
-    staff, approvers = load_access()
+    staff, approvers, owners = load_access()
     if user["id"] not in staff:
         logger.warning("money access denied, not on staff list: %s (%s)", user["id"], user["name"])
-        return _deny(f"บัญชี LINE นี้ยังไม่มีสิทธิ์ใช้งาน กรุณาแจ้งผู้ดูแลระบบ (User ID: {user['id']})", 403)
+        return _deny_and_ask_owner(user, list_is_readable=bool(staff))
     session.permanent = True
     session["money_user"] = user
-    return jsonify({"status": "ok", "is_approver": user["id"] in approvers})
+    result = {"status": "ok", "is_approver": user["id"] in approvers, "is_owner": user["id"] in owners}
+    if result["is_owner"]:
+        try:
+            result["waiting_count"] = len(access_store.list_pending()[0])
+        except access_store.AccessError:
+            result["waiting_count"] = 0
+    return jsonify(result)
+
+
+def _deny_and_ask_owner(user, list_is_readable):
+    """Put this LINE account on the owner's waiting list. It gets no access either way."""
+    state = "full"
+    if list_is_readable:  # otherwise every real employee would land on the waiting list
+        try:
+            state = access_store.add_pending(user["id"], user["name"])
+        except (OSError, access_store.AccessError) as e:
+            logger.error("could not save access request: %s", type(e).__name__)
+    message = {
+        "waiting": "บัญชี LINE นี้ยังไม่มีสิทธิ์ใช้งาน ระบบส่งคำขอให้เจ้าของระบบแล้ว กรุณารอการอนุมัติ",
+        "declined": "เจ้าของระบบไม่ได้อนุมัติคำขอใช้งานของบัญชี LINE นี้ หากคิดว่าผิดพลาด กรุณาติดต่อเจ้าของระบบ",
+        "full": "บัญชี LINE นี้ยังไม่มีสิทธิ์ใช้งาน กรุณาแจ้งผู้ดูแลระบบ",
+    }[state]
+    return _deny(f"{message} (User ID: {user['id']})", 403, access_request=state)
 
 
 def guard():
@@ -154,6 +177,7 @@ def guard():
 
     is_page = request.endpoint in PAGE_ENDPOINTS
     needs_approver = request.endpoint in APPROVER_ENDPOINTS
+    needs_owner = request.blueprint == OWNER_BLUEPRINT
     user = session.get("money_user")
     if not user:
         if is_page:
@@ -162,8 +186,8 @@ def guard():
             return redirect("/money/approved-requests", code=303)
         return _deny("หมดเวลาเข้าใช้งาน กรุณาปิดแล้วเปิดหน้านี้ใหม่ผ่าน LINE", 401)
 
-    staff, approvers = load_access()
-    if user.get("id") not in (approvers if needs_approver else staff):
+    staff, approvers, owners = load_access()
+    if user.get("id") not in (owners if needs_owner else approvers if needs_approver else staff):
         if is_page:
             return render_template("money_no_access.html", user_id=user.get("id")), 403
         return _deny("บัญชีนี้ไม่มีสิทธิ์ทำรายการนี้", 403)
